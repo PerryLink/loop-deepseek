@@ -1,0 +1,47 @@
+{
+  "model": "deepseek-chat",
+  "max_turns": 50,
+  "mode": "auto",
+  "endpoint": "native",
+  "api": {
+    "base_url": "https://api.deepseek.com",
+    "timeout_ms": 120000,
+    "max_retries": 3,
+    "retry_delay_ms": 1000
+  },
+  "thinking": {
+    "enabled": true,
+    "auto_disable_threshold": 0.95,
+    "_comment": "budget.used >= maxContext * autoDisableThreshold 时自动关闭 thinking"
+  },
+  "budget": {
+    "compaction_threshold": 0.90,
+    "hard_stop_threshold": 0.98,
+    "budget_limit": null,
+    "cost_per_1m_prompt_tokens": 0.14,
+    "cost_per_1m_completion_tokens": 0.28,
+    "cost_per_1m_reasoning_tokens": 0.55
+  },
+  "tools": {
+    "bash_timeout_ms": 60000,
+    "bash_max_output_bytes": 51200,
+    "bash_deadline_ms": 2000,
+    "read_max_lines": 2000,
+    "glob_max_results": 500,
+    "grep_max_results": 250
+  },
+  "guard": {
+    "enabled": true
+  },
+  "convergence": {
+    "idle_rounds_threshold": 3,
+    "consecutive_error_threshold": 4,
+    "stagnant_output_hash_window": 3,
+    "task_completion_min_confidence": 0.8
+  },
+  "output": {
+    "color": true,
+    "progress_interval_ms": 5000,
+    "summary_on_exit": true
+  }
+}

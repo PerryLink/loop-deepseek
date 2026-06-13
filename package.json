@@ -1,0 +1,54 @@
+{
+  "name": "loop-deepseek",
+  "version": "0.1.0",
+  "description": "Self-built ReAct agent loop engine with reasoning_content full round-trip caching, directly connecting to DeepSeek V4 API / 自建 ReAct agent loop 引擎——reasoning_content 全量 round-trip 缓存，直连 DeepSeek V4 API",
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": {
+    "name": "Perry Link",
+    "email": "novelnexusai@outlook.com",
+    "url": "https://github.com/PerryLink"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/PerryLink/loop-deepseek"
+  },
+  "bugs": {
+    "url": "https://github.com/PerryLink/loop-deepseek/issues"
+  },
+  "homepage": "https://github.com/PerryLink/loop-deepseek#readme",
+  "keywords": [
+    "deepseek",
+    "react-agent",
+    "agent-loop",
+    "reasoning-content",
+    "tool-calling",
+    "bun",
+    "typescript",
+    "cli",
+    "ai-agent",
+    "guard-layer"
+  ],
+  "engines": {
+    "bun": ">=1.0.0"
+  },
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "build": "bun build ./src/index.ts --compile --outfile dist/loop-deepseek",
+    "build:win": "bun build ./src/index.ts --compile --outfile dist/loop-deepseek.exe",
+    "test": "bun test",
+    "test:coverage": "bun test --coverage",
+    "dev": "bun --watch run src/index.ts",
+    "lint": "eslint src/ tests/",
+    "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"tests/**/*.ts\""
+  },
+  "devDependencies": {
+    "@types/bun": "1.2.10",
+    "@typescript-eslint/eslint-plugin": "^7.0.0",
+    "@typescript-eslint/parser": "^7.0.0",
+    "eslint": "^8.57.0",
+    "prettier": "^3.2.0",
+    "typescript": "^5.4.0"
+  }
+}
