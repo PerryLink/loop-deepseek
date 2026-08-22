@@ -1,4 +1,5 @@
 # loop-deepseek
+[![Gitee](https://img.shields.io/badge/Gitee-mirror-c71d23?logo=gitee)](https://gitee.com/perrylink/loop-deepseek)
 
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](https://github.com/PerryLink/loop-deepseek)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
