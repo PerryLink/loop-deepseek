@@ -100,6 +100,11 @@ export async function runTurn(
 
   // 2. 若无 tool_call 则直接返回文本响应
   if (response.toolCalls.length === 0) {
+    // 无工具调用的回合仍需更新统计，否则连续 bash 错误不会清零、
+    // 输出哈希停滞检测也看不到纯文本回答（见 P2-1）。
+    state.toolCallStatsThisTurn = { total: 0, blocked: 0, succeeded: 0 };
+    state.consecutiveBashErrors = 0;
+    state.recentOutputHashes.push(computeHash(response.content ?? "", []));
     state.idleRoundsCounter++;
     return {
       messages,
@@ -269,7 +274,10 @@ export async function runLoop(
     }
 
     if (terminate) {
-      return buildExitSummary(state, reason, guardBlockCount);
+      // runTurn 的 terminate=true 表示模型正常交付（reason 仅供日志），
+      // 退出状态统一映射为 task_completed。
+      void reason;
+      return buildExitSummary(state, "task_completed", guardBlockCount);
     }
   }
 
@@ -294,7 +302,7 @@ export async function runLoop(
  *   - 退出码（0=正常完成，1=非零退出）
  *
  * @param state - 循环终止时的运行时状态
- * @param status - 退出状态枚举值
+ * @param status - 退出状态（TerminationReason / 兜底 max_turns / completed）
  * @param guardBlocks - Guard Layer 累计拦截次数
  * @returns 结构化退出摘要
  */
@@ -329,6 +337,6 @@ function buildExitSummary(
     },
     guardBlocks,
     reasoningCacheHitRate: reasoningStats.cacheHitRate,
-    exitCode: status === "completed" ? 0 : 1,
+    exitCode: status === "task_completed" || status === "completed" ? 0 : 1,
   };
 }

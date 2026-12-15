@@ -23,13 +23,13 @@ import { checkThresholds, isBudgetExhausted } from "./token-budget.js";
  * 综合 5+2 个条件判断是否应终止循环。
  *
  * 停止条件（按优先级排序）：
- *   1. max_turns_reached    —— 达到最大轮次上限
- *   2. budget_exhausted     —— Token 预算或美元预算耗尽
- *   3. guard_blocked_all    —— 本回合所有 tool 被 Guard 拦截
- *   4. no_progress          —— 连续停滞（输出 hash 重复 × N）
- *   5. task_completed       —— finish_reason="stop" 且无 tool_call
- *   6. user_interrupt       —— 用户手动中断
- *   7. api_error_unrecoverable —— 不可恢复的 API 错误
+ *   1. task_completed       —— finish_reason="stop" 且无 tool_call（模型已交付）
+ *   2. max_turns_reached    —— 达到最大轮次上限
+ *   3. budget_exhausted     —— Token 预算或美元预算耗尽
+ *   4. guard_blocked_all    —— 本回合所有 tool 被 Guard 拦截
+ *   5. no_progress          —— 连续停滞（输出 hash 重复 × N）
+ *   6. api_error_unrecoverable —— 连续 bash 错误
+ *   user_interrupt 由主循环在每轮开始前检查 state.interrupted。
  *
  * @param state - 循环运行时状态
  * @param config - 运行时配置
@@ -42,7 +42,23 @@ export function shouldTerminate(
   // 0. 生成诊断快照
   const diag = diagnostics(state, config);
 
-  // 1. max_turns_reached（最高优先级——硬限制）
+  // 1. task_completed —— API 正常结束（finish_reason="stop"）且本回合无 tool_call。
+  //    这是“模型明确交付答案”的信号；即使恰好用尽 maxTurns，也应报告完成
+  //    而不是 max_turns_reached（否则用户会把成功任务误读为失败）。
+  if (
+    state.lastFinishReason === "stop" &&
+    state.toolCallStatsThisTurn.total === 0
+  ) {
+    return {
+      shouldStop: true,
+      reason: "task_completed",
+      summary: "模型返回 finish_reason=stop 且未请求工具调用，任务完成",
+      priority: 1,
+      confidence: 1.0,
+    };
+  }
+
+  // 2. max_turns_reached（硬限制）
   if (diag.turn >= state.maxTurns) {
     return {
       shouldStop: true,
@@ -53,7 +69,7 @@ export function shouldTerminate(
     };
   }
 
-  // 2. budget_exhausted —— token 硬停止 98% + 美元预算
+  // 3. budget_exhausted —— token 硬停止 98% + 美元预算
   if (diag.budgetSnapshot.usageRatio >= config.budget.hardStopThreshold) {
     return {
       shouldStop: true,
@@ -73,7 +89,7 @@ export function shouldTerminate(
     };
   }
 
-  // 3. guard_blocked_all —— 所有 tool 被拦截且非首轮
+  // 4. guard_blocked_all —— 所有 tool 被拦截且非首轮
   if (
     diag.turn > 1 &&
     diag.toolCallStats.total > 0 &&
@@ -88,7 +104,7 @@ export function shouldTerminate(
     };
   }
 
-  // 4. no_progress —— 停滞检测
+  // 5. no_progress —— 停滞检测
   if (state.idleRoundsCounter >= config.convergence.idleRoundsThreshold) {
     return {
       shouldStop: true,
@@ -118,7 +134,7 @@ export function shouldTerminate(
     }
   }
 
-  // 5. 连续 bash 错误检测
+  // 6. 连续 bash 错误检测
   if (
     state.consecutiveBashErrors >=
     config.convergence.consecutiveErrorThreshold

@@ -14,6 +14,182 @@ import type { GuardRule, GuardResult } from "./types.js";
 import type { LoopConfig } from "./config.js";
 
 // ============================================================================
+// §0 — Shell 命令解析辅助（用于识别 rm/git 参数顺序变体）
+// ============================================================================
+
+/**
+ * 从 "toolName\nargs" 检查字符串中提取 bash 命令文本。
+ *
+ * Guard 规则的输入是 toolName + 序列化后的参数。对 bash 工具，真实命令在
+ * JSON 的 command 字段中；提取后可以按 shell 词法分析参数，而不是依赖
+ * 固定顺序的正则。解析失败时返回 null（调用方回退到正则匹配）。
+ */
+function extractBashCommand(toolName: string, toolArgs: string): string | null {
+  if (toolName !== "bash") return null;
+  try {
+    const parsed = JSON.parse(toolArgs) as { command?: unknown };
+    return typeof parsed?.command === "string" ? parsed.command : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 按 shell 命令分隔符拆分为单条命令（保守处理引号外的控制操作符）。 */
+function splitShellSegments(command: string): string[] {
+  return command
+    .split(/&&|\|\||[;|\n\r]/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+}
+
+/** 极简 shell 词法切分：支持单/双引号与反斜杠转义，足以识别 rm 参数。 */
+function tokenizeSegment(segment: string): string[] {
+  const tokens: string[] = [];
+  let current = "";
+  let quote: '"' | "'" | null = null;
+
+  for (let i = 0; i < segment.length; i++) {
+    const ch = segment[i];
+    if (quote) {
+      if (ch === quote) {
+        quote = null;
+      } else if (ch === "\\" && quote === '"' && i + 1 < segment.length) {
+        current += segment[++i];
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === "\\" && i + 1 < segment.length) {
+      current += segment[++i];
+    } else if (/\s/.test(ch)) {
+      if (current) {
+        tokens.push(current);
+        current = "";
+      }
+    } else {
+      current += ch;
+    }
+  }
+  if (current) tokens.push(current);
+  return tokens;
+}
+
+/** 判断路径是否指向根目录 / home 这类“不可逆删除”目标。 */
+function isCatastrophicTarget(target: string): boolean {
+  const t = target.trim();
+  if (t === "/" || t === "//" || t === "/." || /^\/\*+$/.test(t)) return true;
+  if (t === "~" || t === "~/" || t === "~/*") return true;
+  if (
+    t === "$HOME" ||
+    t === "$HOME/" ||
+    t === "$HOME/*" ||
+    t === "${HOME}" ||
+    t === "${HOME}/" ||
+    t === "${HOME}/*"
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 识别任意参数顺序的灾难性 rm：递归 + 强制 + 目标为 / 或 $HOME。
+ *
+ * 覆盖 -rf / -fr / -r -f / -f -r / --recursive --force / --force --recursive
+ * 以及 sudo 前缀、组合短选项（如 -rfv）等写法。
+ */
+function hasCatastrophicRm(command: string): boolean {
+  for (const segment of splitShellSegments(command)) {
+    const tokens = tokenizeSegment(segment);
+    const rmIndex = tokens.findIndex(
+      (t) => t === "rm" || t.endsWith("/rm"),
+    );
+    if (rmIndex === -1) continue;
+
+    let recursive = false;
+    let force = false;
+    const targets: string[] = [];
+    let afterDoubleDash = false;
+
+    for (const token of tokens.slice(rmIndex + 1)) {
+      if (!afterDoubleDash && token === "--") {
+        afterDoubleDash = true;
+        continue;
+      }
+      if (!afterDoubleDash && token.startsWith("--")) {
+        if (token === "--recursive") recursive = true;
+        if (token === "--force") force = true;
+        continue;
+      }
+      if (!afterDoubleDash && token.startsWith("-") && token.length > 1) {
+        if (token.includes("r") || token.includes("R")) recursive = true;
+        if (token.includes("f")) force = true;
+        continue;
+      }
+      targets.push(token);
+    }
+
+    if (recursive && force && targets.some(isCatastrophicTarget)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 识别 git push 强制推送（含 -f / --force / --force-with-lease）与 reset --hard。 */
+function hasGitForceOperation(command: string): boolean {
+  for (const segment of splitShellSegments(command)) {
+    const tokens = tokenizeSegment(segment);
+    const gitIndex = tokens.findIndex(
+      (t) => t === "git" || t.endsWith("/git"),
+    );
+    if (gitIndex === -1) continue;
+
+    let subcommand: string | null = null;
+    const args: string[] = [];
+    for (const token of tokens.slice(gitIndex + 1)) {
+      if (!subcommand && token.startsWith("-")) continue;
+      if (!subcommand) {
+        subcommand = token;
+      } else {
+        args.push(token);
+      }
+    }
+
+    if (subcommand === "push") {
+      const forced = args.some(
+        (a) =>
+          a === "-f" ||
+          a === "--force" ||
+          a.startsWith("--force-with-lease") ||
+          a.startsWith("--force-if-includes") ||
+          (a.startsWith("-") && !a.startsWith("--") && a.includes("f")),
+      );
+      if (forced) return true;
+    }
+    if (subcommand === "reset" && args.includes("--hard")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 判断某条规则是否命中输入字符串；bash 命令的 L0 规则使用词法解析。 */
+function matchesBashRule(
+  rule: GuardRule,
+  input: string,
+  bashCommand: string | null,
+): boolean | null {
+  if (!bashCommand) return null;
+  if (rule.id === "L0-01") return hasCatastrophicRm(bashCommand);
+  if (rule.id === "L0-06") return hasGitForceOperation(bashCommand);
+  return null;
+}
+
+// ============================================================================
 // §1 — 20 条 Guard 规则定义
 // ============================================================================
 
@@ -21,7 +197,9 @@ import type { LoopConfig } from "./config.js";
 const RULES: GuardRule[] = [
   // ═══ L0_CATASTROPHIC（8 条）—— 全模式拦截 ═══
   { id: "L0-01", level: "L0_CATASTROPHIC", type: "regex",
-    pattern: "(rm\\s+-rf\\s+/|rm\\s+-rf\\s+\\$HOME|sudo\\s+rm\\s+-rf)",
+    // 仅匹配根目录/home（精确边界），正则只作为 bash 词法解析器的兜底
+    // （例如命令嵌套在 bash -c "..." 中时）；不能匹配 rm -rf /tmp/foo。
+    pattern: "(rm\\s+-rf\\s+/(?![A-Za-z0-9._-])|rm\\s+-rf\\s+/\\*|rm\\s+-rf\\s+(\\$HOME|\\$\\{HOME\\})(?![A-Za-z0-9._-])|sudo\\s+rm\\s+-rf\\s+/(?![A-Za-z0-9._-]))",
     appliesTo: ["safe", "auto", "unsafe"] },
   { id: "L0-02", level: "L0_CATASTROPHIC", type: "regex",
     pattern: "(>\\s*/dev/sd[a-z])",
@@ -111,6 +289,7 @@ export function guardCheckAll(
   }
 
   const checkString = `${toolName}\n${toolArgs}`;
+  const bashCommand = extractBashCommand(toolName, toolArgs);
 
   for (const rule of RULES) {
     // 只检查适用于当前 mode 的规则
@@ -118,7 +297,7 @@ export function guardCheckAll(
       continue;
     }
 
-    const matched = matchRule(rule, checkString);
+    const matched = matchRule(rule, checkString, bashCommand);
     if (matched) {
       return {
         allow: false,
@@ -146,10 +325,19 @@ export function guardCheckAll(
  * @param input - 检查字符串，格式为 "toolName\nserializedToolArgs"
  * @returns true 表示规则命中（应拦截该工具调用），false 表示未命中
  */
-function matchRule(rule: GuardRule, input: string): boolean {
+function matchRule(
+  rule: GuardRule,
+  input: string,
+  bashCommand: string | null = null,
+): boolean {
   // 对 write 工具额外检查路径，非 fs 工具跳过 L2-05 的 /etc 规则
   const isWriteTool = input.startsWith("write\n");
   if (!isWriteTool && rule.id === "L2-05") return false;
+
+  // L0 的 rm / git 规则按 shell 词法解析，覆盖参数顺序变体；
+  // 解析器未命中（例如嵌套在 bash -c "..." 里）时继续走原有正则兜底。
+  const bashVerdict = matchesBashRule(rule, input, bashCommand);
+  if (bashVerdict === true) return true;
 
   switch (rule.type) {
     case "exact":
@@ -178,9 +366,10 @@ export function guardCheckL0(
   toolArgs: string,
 ): GuardResult {
   const checkString = `${toolName}\n${toolArgs}`;
+  const bashCommand = extractBashCommand(toolName, toolArgs);
   for (const rule of RULES) {
     if (rule.level !== "L0_CATASTROPHIC") continue;
-    if (matchRule(rule, checkString)) {
+    if (matchRule(rule, checkString, bashCommand)) {
       return {
         allow: false,
         reason: `[L0] ${rule.id}: 匹配 "${rule.pattern.slice(0, 60)}"`,

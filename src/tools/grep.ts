@@ -61,7 +61,20 @@ export async function grep(
     const stdout = output.stdout.toString().trim();
     const stderr = output.stderr.toString().trim();
 
-    if (output.exitCode === 0 && stdout) {
+    // 先判断 rg 是否缺失：Bun 的 shell 在可执行文件不存在时返回 exitCode=1
+    // 且 stderr 为 "bun: command not found: rg"，不能误报成“无匹配”。
+    if (
+      stderr.includes("not found") ||
+      stderr.includes("command not found")
+    ) {
+      result.error = "ripgrep (rg) 未安装";
+      result.content =
+        "[ERROR] ripgrep (rg) 未安装。\n" +
+        "安装指南：\n" +
+        "  Windows: winget install BurntSushi.ripgrep.MSVC\n" +
+        "  macOS:   brew install ripgrep\n" +
+        "  Linux:   apt install ripgrep";
+    } else if (output.exitCode === 0 && stdout) {
       const lines = stdout.split("\n");
       if (lines.length > maxResults) {
         result.content = lines.slice(0, maxResults).join("\n") +
@@ -72,14 +85,6 @@ export async function grep(
     } else if (output.exitCode === 1 && !stdout) {
       // rg exit 1 = 无匹配（正常）
       result.content = "(无匹配)";
-    } else if (stderr.includes("not found") || stderr.includes("command not found")) {
-      result.error = "ripgrep (rg) 未安装";
-      result.content =
-        "[ERROR] ripgrep (rg) 未安装。\n" +
-        "安装指南：\n" +
-        "  Windows: winget install BurntSushi.ripgrep.MSVC\n" +
-        "  macOS:   brew install ripgrep\n" +
-        "  Linux:   apt install ripgrep";
     } else if (stderr) {
       result.error = stderr.slice(0, 500);
       result.content = `[ERROR] rg 执行错误: ${stderr.slice(0, 500)}`;

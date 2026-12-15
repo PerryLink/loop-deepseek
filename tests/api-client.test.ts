@@ -335,12 +335,21 @@ describe("API Client — timeout configuration", () => {
 
 describe("API Client — mock fetch integration", () => {
   let mockBody: string | null = null;
+  let previousApiKey: string | undefined;
 
   beforeEach(() => {
     mockBody = null;
+    previousApiKey = Bun.env.DEEPSEEK_API_KEY;
+    // doRequest 会校验 DEEPSEEK_API_KEY；测试使用 mock fetch，不需要真实密钥
+    Bun.env.DEEPSEEK_API_KEY = "test-key";
   });
 
   afterEach(() => {
+    if (previousApiKey === undefined) {
+      delete Bun.env.DEEPSEEK_API_KEY;
+    } else {
+      Bun.env.DEEPSEEK_API_KEY = previousApiKey;
+    }
     mock.restore();
   });
 

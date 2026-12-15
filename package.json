@@ -39,7 +39,7 @@
     "test": "bun test",
     "test:coverage": "bun test --coverage",
     "dev": "bun --watch run src/index.ts",
-    "lint": "eslint src/ tests/",
+    "lint": "eslint --ext .ts src tests",
     "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\" \"tests/**/*.ts\""
   },

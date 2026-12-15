@@ -34,16 +34,16 @@
 git clone https://github.com/PerryLink/loop-deepseek.git
 cd loop-deepseek
 bun install
-bun run src/index.ts
-
-# Or build a standalone binary
-bun build --compile --target=bun src/index.ts --outfile loop-deepseek
-
-# Run with a goal and budget
-./loop-deepseek --goal "Build a Python CLI weather tool" --budget-limit 5.00
 
 # Set your API key
 export DEEPSEEK_API_KEY="sk-..."
+
+# Run with a task and budget
+bun run src/index.ts "Build a Python CLI weather tool" --budget-limit 5.00
+
+# Or build a standalone binary
+bun build --compile --target=bun src/index.ts --outfile loop-deepseek
+./loop-deepseek "Build a Python CLI weather tool" --budget-limit 5.00
 ```
 
 **Requirements:** Bun >= 1.0.0, DeepSeek API key ([platform.deepseek.com](https://platform.deepseek.com)).
@@ -60,7 +60,7 @@ Yes. loop-deepseek supports both the native DeepSeek API endpoint (primary, for 
 
 **Q: What happens when I hit the budget limit?**
 
-The loop stops gracefully at the next tool-call boundary. It logs the current state, partial artifacts, and a cost summary to `state.json`. You can increase the budget and resume with `--state-file state.json`.
+The loop stops at the next budget check and prints a token/cost summary to stderr. The CLI does not persist a state file yet; start with a larger `--max-turns` and `--budget-limit` for longer tasks.
 
 **Q: How do I run tests?**
 
@@ -96,16 +96,16 @@ bun run format:check    # Prettier check
 git clone https://github.com/PerryLink/loop-deepseek.git
 cd loop-deepseek
 bun install
-bun run src/index.ts
-
-# 或编译独立二进制文件
-bun build --compile --target=bun src/index.ts --outfile loop-deepseek
-
-# 带目标和预算运行
-./loop-deepseek --goal "用 Python 构建 CLI 天气工具" --budget-limit 5.00
 
 # 设置 API 密钥
 export DEEPSEEK_API_KEY="sk-..."
+
+# 带目标和预算运行
+bun run src/index.ts "用 Python 构建 CLI 天气工具" --budget-limit 5.00
+
+# 或编译独立二进制文件
+bun build --compile --target=bun src/index.ts --outfile loop-deepseek
+./loop-deepseek "用 Python 构建 CLI 天气工具" --budget-limit 5.00
 ```
 
 **环境要求：** Bun >= 1.0.0，DeepSeek API 密钥（[platform.deepseek.com](https://platform.deepseek.com)）。
@@ -122,7 +122,7 @@ export DEEPSEEK_API_KEY="sk-..."
 
 **Q: 达到预算上限会发生什么？**
 
-循环会在下一个工具调用边界优雅停止，将当前状态、部分产物和成本摘要记录到 `state.json`。您可以增加预算，然后通过 `--state-file state.json` 恢复运行。
+循环会在下一次预算检查时停止，并在 stderr 打印 token/成本摘要。CLI 目前还不支持状态文件持久化；较长的任务请在启动时调大 `--max-turns` 与 `--budget-limit`。
 
 **Q: 如何运行测试？**
 

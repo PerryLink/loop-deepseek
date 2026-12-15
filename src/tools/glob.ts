@@ -22,7 +22,7 @@ import type { LoopConfig } from "../config.js";
  *   - 结果按 mtime 降序排列（最近修改的文件在前）
  *   - 结果数量受 config.tools.globMaxResults 限制
  *
- * @param pattern - Glob 模式（如 **/*.ts）
+ * @param pattern - Glob 模式（例如递归匹配所有 TypeScript 文件）
  * @param basePath - 搜索起始目录
  * @param config - 运行时配置
  * @returns 工具执行结果

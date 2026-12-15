@@ -285,14 +285,15 @@ function applyCliOverrides(config: LoopConfig, cliArgs: CliArgs): void {
  * @param source - 要合并的覆盖值（可只包含部分字段）
  * @typeParam T - 目标对象的类型（至少包含一层嵌套配置区块）
  */
-function deepMerge<T extends Record<string, unknown>>(
+function deepMerge<T extends object>(
   target: T,
   source: Partial<T>
 ): void {
   for (const key of Object.keys(source) as Array<keyof T>) {
     const srcVal = source[key];
     if (srcVal === undefined) continue;
-    const tgtVal = target[key];
+    const targetRecord = target as Record<string, unknown>;
+    const tgtVal = targetRecord[key as string];
     if (
       typeof srcVal === "object" &&
       srcVal !== null &&
@@ -308,7 +309,7 @@ function deepMerge<T extends Record<string, unknown>>(
       );
     } else {
       // 基本类型或数组——直接覆盖
-      target[key] = srcVal;
+      targetRecord[key as string] = srcVal;
     }
   }
 }

@@ -34,6 +34,75 @@ describe("guard-layer", () => {
       }
     });
 
+    it("should block equivalent rm argument orders", () => {
+      const variants = [
+        "rm -fr /",
+        "rm -r -f /",
+        "rm -f -r /",
+        "rm --recursive --force /",
+        "rm --force --recursive /",
+        "sudo rm -fr /",
+        "rm -rfv /",
+        "rm -rf /*",
+        'rm -rf "$HOME"',
+        "rm -rf ${HOME}",
+      ];
+      for (const command of variants) {
+        const args = JSON.stringify({ command });
+        for (const mode of ["safe", "auto", "unsafe"]) {
+          const result = guardCheckAll("bash", args, mode, makeConfig());
+          expect(result.allow).toBe(false);
+          expect(result.blockedRule).toBe("L0-01");
+        }
+      }
+    });
+
+    it("should not block rm on a normal subdirectory", () => {
+      const result = guardCheckAll(
+        "bash",
+        JSON.stringify({ command: "rm -rf /tmp/build-cache" }),
+        "auto",
+        makeConfig(),
+      );
+      expect(result.allow).toBe(true);
+    });
+
+    it("should block rm -rf / nested inside bash -c", () => {
+      const result = guardCheckAll(
+        "bash",
+        JSON.stringify({ command: 'bash -c "rm -rf /"' }),
+        "auto",
+        makeConfig(),
+      );
+      expect(result.allow).toBe(false);
+      expect(result.blockedRule).toBe("L0-01");
+    });
+
+    it("should block git force push variants", () => {
+      for (const command of [
+        "git push -f origin main",
+        "git push origin main --force",
+        "git push --force-with-lease origin main",
+      ]) {
+        const result = guardCheckAll(
+          "bash",
+          JSON.stringify({ command }),
+          "auto",
+          makeConfig(),
+        );
+        expect(result.allow).toBe(false);
+        expect(result.blockedRule).toBe("L0-06");
+      }
+      expect(
+        guardCheckAll(
+          "bash",
+          JSON.stringify({ command: "git push origin main" }),
+          "auto",
+          makeConfig(),
+        ).allow,
+      ).toBe(true);
+    });
+
     it("should block fork bomb in all modes", () => {
       const result = guardCheckAll("bash", '{"command":":(){ :|:& };:"}', "unsafe", makeConfig());
       expect(result.allow).toBe(false);
@@ -74,6 +143,12 @@ describe("guard-layer", () => {
       // L1 rule should pass in L0-only check
       const result = guardCheckL0("bash", '{"command":"npm install -g pkg"}');
       expect(result.allow).toBe(true);
+    });
+
+    it("should block rm -fr / in the L0-only check", () => {
+      const result = guardCheckL0("bash", '{"command":"rm -fr /"}');
+      expect(result.allow).toBe(false);
+      expect(result.blockedRule).toBe("L0-01");
     });
   });
 });

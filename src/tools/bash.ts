@@ -11,6 +11,50 @@ import { spawn } from "node:child_process";
 import type { ToolResult } from "../types.js";
 import type { LoopConfig } from "../config.js";
 
+// ============================================================================
+// §0 — safe 模式命令白名单
+// ============================================================================
+
+/** safe 模式下允许执行的单条命令（只读/查询类）。 */
+const SAFE_COMMANDS = new Set([
+  "ls",
+  "cat",
+  "head",
+  "tail",
+  "wc",
+  "file",
+  "echo",
+  "pwd",
+  "which",
+]);
+
+/** safe 模式下允许的 git 子命令（只读查询）。 */
+const SAFE_GIT_SUBCOMMANDS = new Set(["status", "diff", "log"]);
+
+/**
+ * 判断命令是否完全落在 safe 模式白名单内。
+ *
+ * 安全要点：
+ *   - 拒绝一切 shell 控制/重定向/命令替换字符（; & | ` $ ( ) < > 换行 反斜杠），
+ *     防止 `echo safe; rm -rf /`、`git status && ...` 这类“首词合法”的拼接绕过；
+ *   - 按空白切分后校验第一个词（git 再校验第二个词），不是 startsWith 前缀匹配。
+ */
+export function isSafeCommand(command: string): boolean {
+  const trimmed = command.trim();
+  if (!trimmed) return false;
+
+  // 拒绝多命令拼接、重定向、变量展开、命令替换和转义
+  if (/[;&|`$()<>\n\r\\]/.test(trimmed)) return false;
+
+  const tokens = trimmed.split(/\s+/);
+  const [cmd, second] = tokens;
+  if (SAFE_COMMANDS.has(cmd)) return true;
+  if (cmd === "git" && second !== undefined && SAFE_GIT_SUBCOMMANDS.has(second)) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * 在沙箱中执行 Bash 命令。
  *
@@ -44,9 +88,7 @@ export async function bash(
 
   // safe 模式下白名单检查
   if (config.mode === "safe") {
-    const allowed = ["ls", "cat", "head", "tail", "wc", "file", "echo", "pwd", "which", "git status", "git diff", "git log"];
-    const isAllowed = allowed.some((prefix) => command.trim().startsWith(prefix));
-    if (!isAllowed) {
+    if (!isSafeCommand(command)) {
       result.error = `safe 模式下不允许执行: ${command.slice(0, 80)}`;
       result.content = `[BLOCKED] ${result.error}`;
       return result;

@@ -231,7 +231,14 @@ export interface LoopState {
 /** Loop 退出摘要 */
 export interface ExitSummary {
   totalTurns: number;
-  status: "completed" | "max_turns" | "budget_exhausted" | "no_progress" | "user_interrupt" | "guard_blocked";
+  /**
+   * 退出状态。收敛判断产生 TerminationReason，直接透传到这里；
+   * `max_turns` 是循环耗尽兜底路径，`completed` 保留给调用方/旧版本兼容。
+   */
+  status:
+    | TerminationReason
+    | "max_turns"
+    | "completed";
   tokens: { prompt: number; completion: number; reasoning: number; total: number };
   cost: { input: number; output: number; reasoning: number; total: number };
   guardBlocks: number;

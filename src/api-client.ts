@@ -182,7 +182,7 @@ async function doRequest(
     if (!response.ok) {
       const errorText = await response.text().catch(() => "");
       const err = new Error(`HTTP ${response.status}: ${errorText}`);
-      (err as Record<string, unknown>).status = response.status;
+      (err as unknown as Record<string, unknown>).status = response.status;
       throw err;
     }
 

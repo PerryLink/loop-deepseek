@@ -35,6 +35,32 @@ function makeState(overrides: Partial<LoopState> = {}): LoopState {
 }
 
 describe("convergence", () => {
+  it("should stop as task_completed when finish_reason=stop and no tool calls", () => {
+    const state = makeState({ lastFinishReason: "stop" });
+    const result = shouldTerminate(state, makeConfig());
+    expect(result.shouldStop).toBe(true);
+    expect(result.reason).toBe("task_completed");
+  });
+
+  it("should prefer task_completed over max_turns on the final allowed turn", () => {
+    const state = makeState({
+      turn: 5,
+      maxTurns: 5,
+      lastFinishReason: "stop",
+    });
+    const result = shouldTerminate(state, makeConfig({ maxTurns: 5 }));
+    expect(result.reason).toBe("task_completed");
+  });
+
+  it("should not report task_completed when the turn made tool calls", () => {
+    const state = makeState({
+      lastFinishReason: "stop",
+      toolCallStatsThisTurn: { total: 2, blocked: 0, succeeded: 2 },
+    });
+    const result = shouldTerminate(state, makeConfig());
+    expect(result.shouldStop).toBe(false);
+  });
+
   it("should stop when max turns reached", () => {
     const state = makeState({ turn: 50, maxTurns: 5 });
     const result = shouldTerminate(state, makeConfig());

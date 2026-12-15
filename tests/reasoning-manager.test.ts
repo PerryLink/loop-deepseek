@@ -195,7 +195,7 @@ describe("CACHE_INJECTION behavior", () => {
     const longReasoning = "Analysing step 1.\nConsidering option A.\nDecided on plan.\nExecuting...";
     // CACHE_INJECTION should compress this into a concise summary
     const summary = longReasoning.slice(0, 50) + "...";
-    expect(summary).toBe("Analysing step 1.\nConsidering option A.\nDecide...");
+    expect(summary).toBe("Analysing step 1.\nConsidering option A.\nDecided on...");
     expect(summary.length).toBeLessThan(longReasoning.length);
   });
 

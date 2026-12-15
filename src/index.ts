@@ -108,7 +108,16 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // 2. 校验 API Key
+  // 2. 加载配置并打印启动参数（在 API key 校验之前，
+  //    这样即使缺 key，用户也能从日志确认命令行参数已被正确解析）
+  const config = loadConfig(cliArgs);
+
+  console.error(
+    `[loop-deepseek] Starting with model=${config.model}, maxTurns=${config.maxTurns}, mode=${config.mode}, endpoint=${config.endpoint}${cliArgs.singleStep ? ", single-step" : ""}`
+  );
+  console.error(`[loop-deepseek] Task: ${cliArgs.task}`);
+
+  // 3. 校验 API Key
   const apiKey = Bun.env.DEEPSEEK_API_KEY;
   if (!apiKey) {
     console.error(
@@ -118,12 +127,6 @@ async function main(): Promise<void> {
     );
     process.exit(1);
   }
-
-  // 3. 加载配置
-  const config = loadConfig(cliArgs);
-
-  console.error(`[loop-deepseek] Starting with model=${config.model}, maxTurns=${config.maxTurns}, mode=${config.mode}`);
-  console.error(`[loop-deepseek] Task: ${cliArgs.task}`);
 
   // 4. 构建初始消息
   const messages = buildInitialMessages(cliArgs.task);

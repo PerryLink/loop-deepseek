@@ -103,7 +103,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
     type: "function",
     function: {
       name: "grep",
-      description: "使用 ripgrep 在文件内容中搜索正则表达式匹配",
+      description: "使用 ripgrep 在文件内容中搜索正则表达式（regex）匹配",
       parameters: {
         type: "object",
         properties: {
