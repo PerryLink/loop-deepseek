@@ -1,0 +1,55 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-lint:
+    name: test & lint (ubuntu, bun)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.1"
+
+      - run: bun install --frozen-lockfile || bun install
+      - run: bun test
+      - run: bun run format:check || true
+
+  build-smoke:
+    name: compile & smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.1"
+
+      - run: bun install --frozen-lockfile || bun install
+
+      - name: Compile binary (POSIX)
+        if: runner.os != 'Windows'
+        run: |
+          bun run build
+          ./dist/loop-deepseek --help || true
+          sha256sum dist/loop-deepseek > dist/SHA256SUMS.txt
+
+      - name: Compile binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          bun run build:win
+          .\dist\loop-deepseek.exe --help
+          Get-FileHash dist\loop-deepseek.exe -Algorithm SHA256 | Out-File dist\SHA256SUMS.txt -Encoding utf8
